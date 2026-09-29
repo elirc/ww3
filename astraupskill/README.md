@@ -1,0 +1,7 @@
+﻿# Country rule upsert course
+
+This course follows country policy writes from [complianceService.ts](../src/services/complianceService.ts) into [complianceRepository.ts](../src/repositories/prisma/complianceRepository.ts). The repository method is named `upsertRule`, while the Prisma schema [schema.prisma](../prisma/schema.prisma) declares a composite unique key over tenant, country, rule key, and effective start. Before this change the method called `countryRule.create`, so a second write for the same identity raised a unique constraint error. The implementation now calls `upsert` with the generated composite selector, preserving identity while updating rule value, end date, and active flag.
+
+The runtime check [runtime-country-rule-upsert.test.mjs](../tests/runtime-country-rule-upsert.test.mjs) loads the actual repository through [load-typescript.mjs](../tests/helpers/load-typescript.mjs). Its Prisma-shaped double records arguments; it does not replace repository logic. Four tests inspect create and update payloads. This is a focused persistence-contract check, not a live Prisma migration or route test. Nine chapters map the call chain, explain composite identity, walk the before/after, and grade review decisions.
+
+A key limit is semantics: updating a rule is different from changing its effectiveFrom identity. The selector keeps that date stable. If policy needs version replacement, callers must provide a new effective date rather than silently moving the key.

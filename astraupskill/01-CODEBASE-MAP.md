@@ -1,0 +1,7 @@
+﻿# Codebase map
+
+The country-rule route [src/app/api/country-rules/route.ts](../src/app/api/country-rules/route.ts) parses a request with [complianceSchemas.ts](../src/lib/validation/complianceSchemas.ts), builds request context, and calls `createCountryRule`. In [src/services/complianceService.ts](../src/services/complianceService.ts), permission `rule:write` is checked, tenant selection is required, and a mismatched input tenant is rejected. The service removes `tenantId` from the repository payload, then audits the returned rule.
+
+The persistence edge is [src/repositories/prisma/complianceRepository.ts](../src/repositories/prisma/complianceRepository.ts). `upsertRule(tenantId, data)` now builds `where.tenantId_countryCode_ruleKey_effectiveFrom`, a Prisma selector generated from [prisma/schema.prisma](../prisma/schema.prisma). `create` includes tenant and all fields. `update` changes only mutable policy fields. The test [runtime-country-rule-upsert.test.mjs](../tests/runtime-country-rule-upsert.test.mjs) stubs the database object at this edge and checks exact arguments.
+
+Trace table: route validation -> permission -> tenant scope -> repository selector -> Prisma upsert -> audit. A failure before repository return means no audit call from the service. The staged test does not execute the route or audit, so it cannot prove authorization. It does prove the actual repository method sends a composite upsert contract. Keep that distinction when writing a review comment.

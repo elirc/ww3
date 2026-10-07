@@ -96,3 +96,26 @@ Reviewer focus:
 - `docs/learning/flow-traces.md` around whether the traces match the code
 - `docs/learning/testing-rationale.md` around whether the test list covers the major failure modes
 Junior reviewer blind spot: Treating docs as a formality instead of verifying that they match the code paths and file names exactly.
+
+### Later change - country-rule upsert
+Purpose: make `upsertRule` actually upsert on the composite unique key instead of always inserting.
+Files: `src/repositories/prisma/complianceRepository.ts` (lines 79-97; before-state in `astraupskill/snapshots/`), `tests/runtime-country-rule-upsert.test.mjs`.
+Reviewer focus: the update map contains only mutable fields; the audit action is still `country_rule.created`.
+
+## Retrospective: decisions versus the code
+
+- **"Shared database with explicit tenant scoping."** Repositories do include `tenantId` on reads, but several
+  writes use `where: { id }` after a scoped read (for example `complianceRepository.ts:62-68`). The
+  scoping is correct but split across two statements.
+- **"Used a demo session ... without a real auth provider."** The demo parser trusts `x-platform-role`
+  (`src/lib/auth/session.ts:43-45`), which makes the cross-tenant override in `request-context.ts:34`
+  reachable by any client. Slice 2's blind spot ("thinking the demo headers are production auth") is the
+  right warning; the code has nothing that stops this scaffold from being deployed as-is.
+- **Slice 3 focus "job-run persistence and dedupe logic."** Persistence covers the happy path only
+  (`jobService.ts:38` vs `:91`); dedupe looks at `OPEN` tasks only.
+- **"Service-factory pattern so tests can swap in mocks."** This works for the service tests, but the route
+  test mocks the very service method that holds the permission check (`src/app/api/workers/route.test.ts:8-15`).
+
+**Exercise - Goal:** write a decision record. **Check:** draft a decision entry for "how should status updates
+avoid lost updates?" with at least two options (conditional `updateMany` with `where: { id, tenantId, status }`
+and a version column), each with a con grounded in this codebase.

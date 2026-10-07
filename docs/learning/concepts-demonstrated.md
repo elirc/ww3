@@ -44,3 +44,24 @@ Risk if wrong: The job becomes a black box and repeats side effects on every exe
 Where to look: `src/lib/auth/request-context.ts` - `buildRequestContext()` resolves the active tenant, and `src/repositories/prisma/workerRepository.ts` - `list()` scopes every query by `tenantId`.
 Also see: `prisma/schema.prisma` where every operational model includes `tenantId`.
 Risk if wrong: Cross-customer data leaks become possible even if the UI still looks correct.
+Caveat in this clone: the tenant context is built from client-supplied headers, including the platform role
+(`src/lib/auth/session.ts:40-45`), so isolation holds only against honest clients.
+
+## Idempotent configuration writes (composite-key upsert)
+Where to look: `src/repositories/prisma/complianceRepository.ts` - `upsertRule()` (lines 71-98) selects by
+`tenantId_countryCode_ruleKey_effectiveFrom` and updates only mutable fields.
+Also see: `prisma/schema.prisma:254` for the unique key and `tests/runtime-country-rule-upsert.test.mjs` for the
+contract test.
+Risk if wrong: Repeated writes fail with unique-constraint errors, or corrections create duplicate versions.
+
+## Concepts that are only partly demonstrated
+
+| Concept | What works | What is missing |
+|---|---|---|
+| State transitions | One guard, explicit maps per entity | Read-then-update by id lets concurrent transitions both succeed (`complianceRepository.ts:55-68`) |
+| Audit logging | Every service write appends an event | Not transactional with the write; country-rule updates logged as `created` (`complianceService.ts:179`) |
+| Background jobs | Persisted run record | No `finishRun` on failure (`jobService.ts:38, 91`); dedupe ignores non-`OPEN` tasks |
+| Uniqueness | Employee number unique per tenant (`schema.prisma:153`) | Work email checked by read only (`workerService.ts:72-79`) |
+
+**Exercise — Goal:** classify a defect. **Check:** for each row's "missing" cell, say whether a database
+constraint, a transaction, or a predicate on the update would fix it.

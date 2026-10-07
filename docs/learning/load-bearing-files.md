@@ -69,3 +69,30 @@
 - What it calls: `buildRequestContext()`, `createWorkerInputSchema`, and `container.workerService`.
 - What would break if it were wrong: The browser could bypass guardrails or receive malformed responses.
 - What a junior engineer would likely miswrite here: Putting business logic in the route instead of the service.
+
+## `src/lib/auth/session.ts`
+- What it does: Builds the `SessionUser` from `x-user-*`, `x-platform-role` and `x-tenant-memberships` headers (lines 39-56).
+- What calls it: `buildRequestContext()` in `src/lib/auth/request-context.ts:21`.
+- What it calls: `platformRoles` / `tenantRoles` from `src/lib/domain/statuses.ts` for allow-listing.
+- What would break if it were wrong: It already is the weakest point — every value is client-controlled, so a caller can claim `PLATFORM_ADMIN`.
+- What a junior engineer would likely miswrite here: Treating "the value is one of the known roles" as if it were authentication.
+
+## `src/repositories/prisma/complianceRepository.ts`
+- What it does: Compliance tasks and country rules, including the composite-key `upsertRule` (lines 71-98).
+- What calls it: `complianceService`, `jobService`, `dashboardService` (via `src/server/container.ts`).
+- What would break if it were wrong: Repeated rule writes fail, or a correction silently creates a second version.
+- What a junior engineer would likely miswrite here: Putting identity fields in the update map, or updating by `id` without a status predicate (as `updateTaskStatus` does at lines 62-68).
+
+## Load-bearing lines (quick index)
+
+| File | Line(s) | Why |
+|---|---|---|
+| `src/lib/auth/request-context.ts` | 33-38 | Membership or platform override decides tenant access |
+| `src/lib/auth/permissions.ts` | 37, 43 | Platform admin gets all; tenant admin gets all but `job:run` |
+| `src/lib/domain/statusTransition.ts` | 16-20 | The single transition guard every service uses |
+| `src/services/contractService.ts` | 118 | Only the latest onboarding case gates activation |
+| `src/services/jobService.ts` | 55, 66 | Title-based dedupe against `OPEN` tasks only |
+| `prisma/schema.prisma` | 153, 254 | The two business-level unique keys |
+
+**Exercise — Goal:** connect a line to an outcome. **Check:** explain why `contractService.ts:118` would let a
+worker activate if they had an old `REJECTED` case and a newer `APPROVED` one, but not the reverse.

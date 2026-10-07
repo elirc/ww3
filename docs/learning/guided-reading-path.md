@@ -71,3 +71,24 @@
 **What to look for:** `useWorkers()` and `useCreateWorkerMutation()` using the demo headers.
 **What to trace:** The hook calls `src/lib/http/client.ts`, which sends the request to `src/app/api/workers/route.ts`.
 **What a junior would likely miss:** Frontend code should not decide business rules; it should just make the request that the backend will enforce.
+
+## Checkpoints
+
+- **After Step 2.** **Goal:** see what is trusted. **Check:** list every header `verifySessionFromHeaders`
+  reads (`src/lib/auth/session.ts:40-43, 54`) and say which one decides platform-wide privileges.
+- **After Step 3.** **Goal:** see the override. **Check:** explain what `isPlatformOverride` is set to for a
+  `PLATFORM_ADMIN` who *is* a member of the tenant (`false`, `request-context.ts:46`).
+- **After Step 4.** **Goal:** read the matrix. **Check:** name the only tenant role with `job:run`
+  (`COMPLIANCE_MANAGER`, `permissions.ts:82`).
+- **After Step 8.** **Goal:** find the scoping pattern's limit. **Check:** in `workerRepository.ts`, find the
+  `update` calls at lines 51 and 119 and state what their `where` clause contains (`{ id }` only).
+- **After Step 10.** **Goal:** see a cross-entity write. **Check:** confirm `changeContractStatus` changes
+  the worker through `workerRepository.setStatus` (line 136), skipping `workerService`'s transition map.
+- **After Step 11.** **Goal:** read dedupe critically. **Check:** say which task statuses the scan's dedupe
+  ignores (`BLOCKED`, `DONE`, `WAIVED` — it asks only for `OPEN`, `jobService.ts:46-49`).
+
+## Optional Step 13 — `src/repositories/prisma/complianceRepository.ts` and `tests/runtime-country-rule-upsert.test.mjs`
+
+**Why read this:** It is the subject of the `astraupskill/` course — a composite-key upsert.
+**What to look for:** The selector at lines 80-87 and the deliberately small update map at 92-96.
+**What a junior would likely miss:** Prisma ignores `undefined` in `update`, so an omitted `effectiveTo` cannot clear an existing end date.

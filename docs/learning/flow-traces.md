@@ -57,3 +57,31 @@
 9. `src/repositories/prisma/auditRepository.ts` - `append()` records the job completion
 10. `src/repositories/prisma/backgroundJobRepository.ts` - `finishRun()` closes the run
 11. Returns `202` with `{ data: { scannedWorkers, createdTasks } }`
+
+## Flow: Waive a compliance task
+
+1. `src/app/(app)/compliance/page.tsx` - loads tasks with `useComplianceTasks(demoHeaders, {})` (line 15)
+2. `src/app/api/compliance/tasks/[complianceTaskId]/route.ts:16-30` - `PATCH()` builds context, parses
+   `complianceTaskActionSchema` from the path id plus `nextStatus` and `reason` in the body
+3. `src/services/complianceService.ts:101-151` - `changeComplianceTaskStatus()`:
+   - line 109 picks `compliance:resolve` for `DONE`/`WAIVED`, otherwise `compliance:write`
+   - lines 111-114 load the task in tenant scope (404 if absent)
+   - lines 116-121 transition guard (422 on illegal moves)
+   - lines 123-125 require a reason for `BLOCKED` and `WAIVED` (400)
+   - lines 127-130 update status, `blockedReason`, `resolvedAt`
+   - lines 136-149 audit `compliance.task_status_changed` with previous and next status and reason
+4. `src/repositories/prisma/complianceRepository.ts:54-69` - `updateTaskStatus()` reads by `{ id, tenantId }`,
+   then updates by `{ id }`
+5. Returns `200` with `{ data: task }`
+
+## Line references for the flows above
+
+| Flow | Route | Service |
+|---|---|---|
+| Create worker | `src/app/api/workers/route.ts:32-43` | `src/services/workerService.ts:48-102` |
+| Advance contract | `src/app/api/contracts/[contractId]/route.ts` | `src/services/contractService.ts:95-150` |
+| Compliance scan | `src/app/api/jobs/compliance-scan/route.ts:14-23` | `src/services/jobService.ts:33-100` |
+
+**Exercise — Goal:** trace a rejection. **Check:** for a `COMPLIANCE_MANAGER` who waives a task without a
+reason, list the lines that run and the response (400 `VALIDATION_FAILED` from `complianceService.ts:124`;
+the permission check at 109 passes because the role has `compliance:resolve`).

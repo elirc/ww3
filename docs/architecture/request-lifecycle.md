@@ -37,3 +37,32 @@ Request: Viewer tries to create a worker and gets rejected
 4. `src/lib/auth/guards.ts` — `assertPermission()` delegates to `hasPermission()` and throws `ForbiddenError` for the `VIEWER` role.
 5. `src/lib/http/route-error.ts` — `routeErrorResponse()` converts the error into the JSON error shape.
 6. Returns `403` with `{ error: { code: "FORBIDDEN" } }`.
+
+## Corrections and line references
+
+- **Create worker, step 4.** Order inside `createWorker` (`src/services/workerService.ts:66-90`):
+  permission (66), tenant scope (67), body-vs-header tenant check (68-70), parallel duplicate lookups
+  (72-75), duplicate errors (77-83), strip `tenantId` (86), write (87), audit (88 onward). The duplicate
+  checks are reads, not constraints, so concurrent creates can race.
+- **Activate contract, step 4-7.** `changeContractStatus` checks `contract:activate` only when the next
+  status is `ACTIVE` (`src/services/contractService.ts:102`), runs the transition guard (109-114), and
+  checks the **most recent** onboarding case only (`latestOnboarding[0]`, line 118; ordering is
+  `createdAt desc` in `onboardingRepository.ts:42-44`). The rejection for missing approval is a
+  `ValidationAppError` (400, line 120), not 409 or 422. The contract update (124-127) and worker update (136) are
+  separate statements; if the worker update fails, the contract stays `ACTIVE`.
+- **Compliance scan, step 7.** `finishRun()` lives in `backgroundJobRepository.ts`, not the compliance
+  repository. Steps actually run in this order (`src/services/jobService.ts:33-99`): `startRun` (38),
+  list active workers (42), per worker list open tasks, onboarding, contracts (46-53), create tasks
+  (55-75), audit (78-89), `finishRun` (91). If anything throws, `finishRun` never runs.
+
+## Request: Create or update a country rule
+
+1. `src/app/api/country-rules/route.ts:29-40` — context, JSON, `countryRuleSchema.parse()`.
+2. `src/services/complianceService.ts:153-188` — `rule:write`, tenant scope and match, strip `tenantId`.
+3. `src/repositories/prisma/complianceRepository.ts:71-98` — `upsert` on the composite key.
+4. `auditRepository.append()` with action `country_rule.created` (on insert **and** update).
+5. Returns `201` with `{ data: rule }`.
+
+**Exercise — Goal:** predict status codes. **Check:** for `PATCH /api/compliance/tasks/<id>` with body
+`{ "nextStatus": "OPEN" }` on a task that is already `DONE`, predict 422 `INVALID_TRANSITION` from
+`assertTransitionAllowed` (`src/lib/domain/statusTransition.ts:17-20`, mapped by `src/lib/errors.ts:50-54`).
